@@ -1,0 +1,18 @@
+[
+  {
+    "id": "elite-mc",
+    "name": "EliteMC",
+    "address": "play.elitesmp.fun",
+    "logo": "elite.png",
+    "icon": "elite-64.png",
+    "banner": "elite-cherry.webp"
+  },
+  {
+    "id": "bloom-mc",
+    "name": "BloomMC",
+    "address": "play.bloommc.fun",
+    "logo": "bloom.png",
+    "icon": "bloom-64.png",
+    "banner": "bloom-winter.webp"
+  }
+]
