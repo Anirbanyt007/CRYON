@@ -26,7 +26,7 @@ jobs:
       CRYON_UPDATER_PUBLIC_KEY: ${{ vars.CRYON_UPDATER_PUBLIC_KEY }}
       XWIN_CACHE_DIR: ${{ github.workspace }}/.xwin-cache
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -113,7 +113,7 @@ jobs:
     env:
       CRYON_UPDATER_PUBLIC_KEY: ${{ vars.CRYON_UPDATER_PUBLIC_KEY }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
