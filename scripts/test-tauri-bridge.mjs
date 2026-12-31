@@ -64,7 +64,22 @@ try{
    assert.equal(state.settings.profiles.length,1);
    assert.equal(state.settings.profiles[0].name,'Preview Test');
    console.log('PASS: saved profile survives a full host restart.');
-   await verifyPartnerPins(await rpc('profiles:duplicate', state.settings.profiles[0].id));
+   const original = state.settings.profiles[0];
+   const copy = await rpc('profiles:duplicate',original.id);
+   await verifyPartnerPins(copy);
+   await assert.rejects(rpc('profiles:remove','missing'), /Profile not found/);
+   const removed = await rpc('profiles:remove',copy.profile.id);
+   assert.equal(removed.settings.activeProfileId,original.id);
+   assert.equal(removed.settings.profiles.length,1);
+   const second = await rpc('profiles:duplicate',original.id);
+   assert.equal(second.folder,copy.folder);
+   const inactive = await rpc('profiles:remove',original.id);
+   assert.equal(inactive.settings.activeProfileId,second.profile.id);
+   assert.equal(await fs.readFile(path.join(inactive.backup,'saves','Test','level.dat'),'utf8'),'keep');
+   const last = await rpc('profiles:remove',second.profile.id);
+   assert.equal(last.settings.activeProfileId,null);
+   assert.deepEqual(last.settings.profiles,[]);
+   console.log('PASS: remove active, inactive and final profile, retain worlds and reuse name.');
    const cases=[
      {version:'1.1', loader:'vanilla'},
      {version:'1.8.9', loader:'vanilla'},

@@ -84,3 +84,26 @@ test('Clear mods preserves the profile, game, worlds, other mods folders and pre
  await assert.rejects(clearProfileMods(settings,profile,root),/Unsafe mods/);
  assert.equal(await fs.readFile(path.join(sibling,'mods/other.jar'),'utf8'),'other');
 });
+
+import { archiveProfile } from '../modules/launcher/profile-delete.js';
+import { saveProfileIdentity, startupProfiles } from '../modules/launcher/first-run.js';
+test('profile removal rolls back on failure, keeps files, permits reuse and prevents startup recovery',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'cryon-archive-'));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const profile=normalizeProfile({name:'My survival',version:'1.21.1',loader:'vanilla'});
+ const settings=sanitizeSettings({gameDirectory:root,profiles:[profile],activeProfileId:profile.id});
+ const dir=getGameInstancePath(settings);
+ await saveProfileIdentity(settings,profile);
+ await fs.mkdir(path.join(dir,'saves','World'),{recursive:true});
+ const save=path.join('saves','World','level.dat');
+ await fs.writeFile(path.join(dir,save),'world');
+ await assert.rejects(archiveProfile(settings,profile,root,async()=>{throw Error('save failed');}),/save failed/);
+ assert.equal(await fs.readFile(path.join(dir,save),'utf8'),'world');
+ const backup=await archiveProfile(settings,profile,root,async()=>{});
+ assert.equal(await fs.readFile(path.join(backup,save),'utf8'),'world');
+ const empty={...settings,profiles:[],activeProfileId:null};
+ assert.deepEqual(await startupProfiles(empty),[]);
+ const fresh=await ensureNewProfileFolder(empty,profile,root);
+ assert.equal(fresh.exists,false);
+ assert.equal(fresh.folder,dir);
+});

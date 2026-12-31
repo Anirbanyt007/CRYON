@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('nova', Object.freeze({
   selectProfile: id => ipcRenderer.invoke('profiles:select', id),
   updateActiveProfile: patch => ipcRenderer.invoke('profiles:update-active', patch),
   uninstall: () => ipcRenderer.invoke('app:uninstall'),
+  removeProfile: id => ipcRenderer.invoke('profiles:remove', id),
   deleteProfile: id => ipcRenderer.invoke('profiles:delete', id),
   openProfileFolder: id => ipcRenderer.invoke('profiles:open-folder', id),
   getProfileFolderInfo: id => ipcRenderer.invoke('profiles:get-folder-info', id),

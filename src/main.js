@@ -1,5 +1,5 @@
 import {instanceEngine} from '../modules/launcher/instance-engine.js';
-import {ownedProfile, clearProfileMods} from '../modules/launcher/profile-delete.js';
+import {ownedProfile, clearProfileMods, archiveProfile} from '../modules/launcher/profile-delete.js';
 import { compatibleCryonPack, getCryonBuild } from '../modules/launcher/cryon-builds.js';
 import { startupProfiles, saveProfileIdentity } from '../modules/launcher/first-run.js';
 import { hasSkinLoader, syncOwnGameSkin } from '../modules/cosmetics/own-game-skin.js';
@@ -599,6 +599,23 @@ function registerProfileHandlers() {
     appSettings.profiles = appSettings.profiles.map(item => item.id === active.id ? updated : item);
     appSettings = sanitizeSettings({ ...appSettings, minecraftVersion: updated.version, loader: updated.loader, loaderVersion: updated.loaderVersion });
     await persistSettings(); return appSettings;
+  });
+  ipcMain.handle('profiles:remove', async (_event, id) => {
+    if (profileCreating || launcherRunning) throw new Error('Close Minecraft and finish profile setup first.');
+    const target = appSettings.profiles.find(item => item.id === id);
+    if (!target) throw new Error('Profile not found.');
+    profileCreating = true;
+    try {
+      const backup = await archiveProfile(appSettings, target, app.getPath('appData'), async () => {
+        const before = appSettings;
+        const profiles = before.profiles.filter(item => item.id !== id);
+        const next = profiles.find(item => item.id === before.activeProfileId) || profiles[0];
+        const ram = next && before.activeProfileId === id ? {ramMin:next.ramMin, ramMax:next.ramMax} : {};
+        appSettings = sanitizeSettings({...before, ...ram, profiles, activeProfileId:next?.id ?? null});
+        try { await persistSettings(); } catch (error) { appSettings = before; throw error; }
+      });
+      return { settings:appSettings, backup };
+    } finally { profileCreating = false; }
   });
   ipcMain.handle('profiles:delete', async (_event, id) => {
     if (profileCreating || launcherRunning) throw new Error('Close Minecraft and finish profile setup first.');

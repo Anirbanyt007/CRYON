@@ -91,3 +91,23 @@ export async function clearProfileMods(settings, profile, fallback) {
   }
   return removed;
 }
+
+// A sibling rename keeps saves intact and frees the original name for a fresh install.
+// The backup no longer matches its instance slug, so startup recovery skips it.
+export async function archiveProfile(settings, profile, fallback, commit) {
+  const runtime = await ownedProfile(settings, profile, fallback);
+  const backup = runtime.exists
+    ? path.join(runtime.parent, '.cryon-backup-' + profile.instanceName + '-' + crypto.randomUUID())
+    : null;
+  if (backup) await fs.rename(runtime.folder, backup);
+  try {
+    await commit();
+  } catch (error) {
+    if (backup) {
+      try { await fs.rename(backup, runtime.folder); }
+      catch { throw new Error('Settings save failed. Your files remain at ' + backup); }
+    }
+    throw error;
+  }
+  return backup;
+}

@@ -776,3 +776,21 @@ body.first-profile .create-page-heading h1:before{content:"";display:inline-bloc
 }
 .partner-server-title-row .partner-server-star,
 #page-partners .network-copy .partner-server-star {color:#ffb000 !important;-webkit-text-fill-color:#ffb000 !important;font-size:.9em;text-shadow:0 1px 3px #201000;}
+
+/* Profile removal is separate from clearing mod JARs. */
+#page-profiles .profile-card-context-menu {
+  max-height:min(240px, 42vh); overflow-y:auto; overscroll-behavior:contain;
+}
+#page-profiles .profile-card-context-menu .profile-delete-action,
+#profile-settings-dialog .profile-delete-action, #remove-profile-dialog .profile-delete-action {
+  color:#ffb1b7!important; background:#461e25!important; border:1px solid #883b48!important;
+}
+#profile-settings-dialog .profile-delete-action { margin-right:auto }
+#remove-profile-dialog { width:min(440px,92vw); overflow-wrap:anywhere }
+#remove-profile-dialog p { font-size:14px; line-height:1.55; margin:14px 0; color:#dedee3 }
+#remove-profile-dialog #profile-backup-path {
+  user-select:text; cursor:text; padding:12px; font:13px/1.55 monospace;
+  background:#101114; border:1px solid #34353b; border-radius:8px;
+}
+#remove-profile-dialog #remove-profile-error { color:#ffadb7 }
+#remove-profile-dialog [hidden] { display:none!important }

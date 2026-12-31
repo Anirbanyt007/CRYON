@@ -741,7 +741,11 @@ function renderProfiles() {
       if(raw===null)return; const ram=Number(raw); if(!Number.isInteger(ram)||ram<Math.max(1024,profile.ramMin||1024)||ram>65536)throw new Error('Enter a valid RAM allocation in MB.');
       await selectProfileForShortcut(profile.id); state.settings=await api.updateActiveProfile({ramMax:ram});applySettingsToForm();toast('RAM allocation saved.');menu.hidden=true;
     }catch(error){toast(error.message,'error');}});
-    menu.append(editProfile, duplicateProfile, openFolder, memoryProfile, play, mods, packs, clearMods);
+    const remove = document.createElement('button');
+    remove.className = 'profile-delete-action';
+    remove.textContent = 'Delete Profile';
+    remove.addEventListener('click', () => askRemoveProfile(profile));
+    menu.append(editProfile, duplicateProfile, openFolder, memoryProfile, play, mods, packs, clearMods, remove);
     more.addEventListener('click', event => { event.stopPropagation(); menu.hidden = !menu.hidden; });
     const explore = document.createElement('button'); explore.className = 'small-ghost'; explore.textContent = 'Explore'; explore.addEventListener('click', async () => { try { await selectProfileForShortcut(profile.id); setModType(profile.loader === 'vanilla' ? 'resourcepack' : 'mod'); showPage('mods'); } catch (error) { toast(error.message, 'error'); } });
     const settings = document.createElement('button'); settings.className = 'small-ghost'; settings.textContent = 'Settings'; settings.addEventListener('click', () => openProfileSettings(profile));
@@ -750,6 +754,65 @@ function renderProfiles() {
    updateHomeProfileSummary();
 }
 let profileSettingsId = null;
+const removeDialog = $('#remove-profile-dialog');
+const removeConfirm = $('#confirm-remove-profile');
+const removeCancel = $('#cancel-remove-profile');
+let removalTarget = null;
+
+function askRemoveProfile(profile) {
+  if (!profile || removeDialog.open) return;
+  removalTarget = profile;
+  setText('#remove-profile-title', 'Delete “' + profile.name + '”?');
+  setText('#remove-profile-description', 'Remove this profile from the launcher? Its folder, including worlds, mods and settings, will be kept as a backup. This won’t free disk space.');
+  $('#profile-backup-path').hidden = true;
+  $('#remove-profile-error').hidden = true;
+  removeCancel.textContent = 'Cancel';
+  removeConfirm.hidden = false;
+  removeDialog.showModal();
+  removeCancel.focus();
+}
+$('#settings-delete-profile').addEventListener('click', () => {
+  $('#profile-settings-dialog').close();
+  askRemoveProfile(state.settings.profiles.find(p => p.id === profileSettingsId));
+});
+removeCancel.addEventListener('click', () => removeDialog.close());
+removeDialog.addEventListener('cancel', event => { if (removeConfirm.disabled) event.preventDefault(); });
+removeConfirm.addEventListener('click', async () => {
+  if (!removalTarget || removeConfirm.disabled) return;
+  removeConfirm.disabled = removeCancel.disabled = true;
+  const profile = removalTarget;
+  try {
+    const result = await api.removeProfile(profile.id);
+    removalTarget = null;
+    state.settings = result.settings;
+    removeConfirm.hidden = true;
+    removeCancel.textContent = 'Done';
+    $('#remove-profile-error').hidden = true;
+    setText('#remove-profile-title', 'Profile deleted');
+    setText('#remove-profile-description', result.backup ? 'Your files are saved in this backup folder.' : 'The profile was removed. Its game folder was already missing.');
+    $('#profile-backup-path').hidden = !result.backup;
+    setText('#profile-backup-path', result.backup || '');
+    state.firstProfile = state.settings.profiles.length === 0;
+    document.body.classList.toggle('first-profile', state.firstProfile);
+    $('#profile-search').value = '';
+    renderProfiles();
+    if (state.firstProfile) {
+      resetProfileFormMode();
+      setCreationEdition('cryon');
+      showPage('add-version');
+    } else {
+      applySettingsToForm();
+      afterProfileSwitch().catch(error => toast(error.message, 'error'));
+    }
+  } catch (error) {
+    $('#remove-profile-error').hidden = false;
+    setText('#remove-profile-error', error.message);
+  } finally {
+    removeConfirm.disabled = removeCancel.disabled = false;
+    removeCancel.focus();
+  }
+});
+
 function openProfileSettings(profile) {
   profileSettingsId = profile.id;
   $('#profile-settings-name').value = profile.name;
@@ -1636,7 +1699,7 @@ async function initialize() {
     const initial = await api.getState();
     state.gameBusy = Boolean(initial.launcherRunning); wallpaper.sync();
     state.settings = initial.settings; state.account = initial.account; state.accounts = initial.accounts || [];
-    setText('#app-version', `v${initial.appVersion || '0.11.38'}`);
+    setText('#app-version', `v${initial.appVersion || '0.11.39'}`);
     state.performance = state.settings.performance || PRESETS.balanced;
     state.selectedPreset = state.settings.performancePreset || 'balanced';
     

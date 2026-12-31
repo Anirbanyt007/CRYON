@@ -460,7 +460,17 @@
                   <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
 
                 </div><pre class="launch-log" id="launch-log" role="log" aria-live="off"></pre><div class="cryon-dialog-foot"><button class="small-ghost" id="open-console-log-folder" type="button">Open log folder</button></div></dialog>
-  <dialog class="cryon-ui-dialog" id="profile-settings-dialog" aria-labelledby="profile-settings-title"><form id="profile-settings-form"><div class="cryon-dialog-head"><h2 id="profile-settings-title">Profile settings</h2><button class="small-ghost" id="close-profile-settings" type="button" aria-label="Close profile settings">×</button></div><label class="field"><span>Name</span><input id="profile-settings-name" maxlength="32" required></label><label class="field"><span>Memory (MB)</span><input id="profile-settings-ram" type="number" min="1024" max="65536" step="1" required></label><p class="helper-note">The existing game directory and installed files stay unchanged.</p><div class="cryon-dialog-foot"><button class="button button-primary" type="submit" id="save-profile-settings">Save changes</button></div></form></dialog>
+  <dialog class="cryon-ui-dialog" id="profile-settings-dialog" aria-labelledby="profile-settings-title"><form id="profile-settings-form"><div class="cryon-dialog-head"><h2 id="profile-settings-title">Profile settings</h2><button class="small-ghost" id="close-profile-settings" type="button" aria-label="Close profile settings">×</button></div><label class="field"><span>Name</span><input id="profile-settings-name" maxlength="32" required></label><label class="field"><span>Memory (MB)</span><input id="profile-settings-ram" type="number" min="1024" max="65536" step="1" required></label><p class="helper-note">The existing game directory and installed files stay unchanged.</p><div class="cryon-dialog-foot"><button class="button profile-delete-action" type="button" id="settings-delete-profile">Delete Profile</button><button class="button button-primary" type="submit" id="save-profile-settings">Save changes</button></div></form></dialog>
+  <dialog class="cryon-ui-dialog" id="remove-profile-dialog" aria-labelledby="remove-profile-title" aria-describedby="remove-profile-description">
+    <div class="cryon-dialog-head"><h2 id="remove-profile-title">Delete profile?</h2></div>
+    <p id="remove-profile-description"></p>
+    <p id="profile-backup-path" hidden></p>
+    <p id="remove-profile-error" role="alert" hidden></p>
+    <div class="cryon-dialog-foot">
+      <button type="button" class="button" id="cancel-remove-profile" autofocus>Cancel</button>
+      <button type="button" class="button profile-delete-action" id="confirm-remove-profile">Delete Profile</button>
+    </div>
+  </dialog>
   <div class="toast-host" id="toast-host" aria-live="polite"></div>
 </body>
 </html>
