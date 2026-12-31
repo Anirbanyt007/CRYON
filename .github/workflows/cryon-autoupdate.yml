@@ -98,7 +98,7 @@ jobs:
           v=$(node -p "require('./package.json').version")
           mkdir -p release-out
           cp "${files[0]}" "release-out/CRYON-CLIENT-Setup-$v.exe"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-setup
           path: release-out/*.exe
@@ -139,7 +139,7 @@ jobs:
           "$RUNNER_TEMP/zig-env/bin/python" -m pip install --require-hashes --only-binary=:all: --no-deps -r online-setup/compiler.txt
           export PATH="$("$RUNNER_TEMP/zig-env/bin/python" -c 'import ziglang,os; print(os.path.dirname(ziglang.__file__))'):$PATH"
           bash scripts/build-online.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: online-setup
           path: release-out/*-Online-Setup-*.exe
