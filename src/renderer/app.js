@@ -45,7 +45,7 @@ function renderPartnerServers() {
     const star = document.createElement('span'); star.className = 'partner-server-star'; star.textContent = '★'; star.title = 'Featured partner'; titleRow.append(star, name);
     const address = document.createElement('small'); address.className = 'partner-server-address'; address.textContent = server.address;
     const status = document.createElement('small'); status.className = 'partner-server-status';
-    const ping = state.partnerServerStatus[server.id]; status.dataset.online = ping?.online ? 'true' : ping ? 'false' : 'unknown'; status.textContent = `● ${partnerStatusText(server)}`;
+    const ping = state.partnerServerStatus[server.id]; status.dataset.online = ping?.online ? 'true' : ping ? 'false' : 'unknown'; status.textContent = partnerStatusText(server);
     info.append(titleRow, address, status);
     const actions = document.createElement('div'); actions.className = 'partner-server-actions';
     const play = document.createElement('button'); play.type = 'button'; play.className = 'partner-server-play'; play.textContent = '▶  Join';
@@ -1636,7 +1636,7 @@ async function initialize() {
     const initial = await api.getState();
     state.gameBusy = Boolean(initial.launcherRunning); wallpaper.sync();
     state.settings = initial.settings; state.account = initial.account; state.accounts = initial.accounts || [];
-    setText('#app-version', `v${initial.appVersion || '0.11.37'}`);
+    setText('#app-version', `v${initial.appVersion || '0.11.38'}`);
     state.performance = state.settings.performance || PRESETS.balanced;
     state.selectedPreset = state.settings.performancePreset || 'balanced';
     

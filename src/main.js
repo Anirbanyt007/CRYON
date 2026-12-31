@@ -39,7 +39,7 @@ import { downloadPlayitAgent, getPlayitAgentPath, normalizePlayitAddress } from 
 import { saveOfflineSkin, readOfflineSkin, resetOfflineSkin, exportOfflineSkin } from '../modules/cosmetics/offline-skins.js';
 import { officialTextureUrl, parseSessionSkin, versionArtworkIndex } from '../modules/cosmetics/player-preview.js';
 import { inspectMinecraftSkin, normalizeSkinVariant } from '../modules/cosmetics/skin-manager.js';
-import { buildServerLaunchArgs, ensurePartnerServerInList, normalizeCommunityServer } from '../modules/partners/partner-servers.js';
+import { buildServerLaunchArgs, syncPartnerServerList, normalizeCommunityServer } from '../modules/partners/partner-servers.js';
 
 import { LauncherUpdater } from '../modules/updates/launcher-updater.js';
 import { bannerType, bannerURL } from '../modules/partners/banner-media.js';
@@ -446,6 +446,38 @@ function registerBasicHandlers() {
 }
 
 import {uninstallDialog} from '../modules/launcher/uninstaller.js';
+// Create and duplicate use only local artwork. Play also refreshes older profiles.
+async function syncProfilePartners(folder, {launchServer = null, logLines = null} = {}) {
+  const partners = [...partnerStore.partners];
+  const entries = [];
+  for (const server of partners) {
+    let iconBuffer = null;
+    try {
+      const name = server.icon || server.logo;
+      const bytes = !name ? null : logLines
+        ? await partnerStore.imageBytes(name)
+        : await fs.readFile(path.join(partnerAssets, name));
+      if (bytes?.length >= 24 && bytes.readUInt32BE(16) === 64 && bytes.readUInt32BE(20) === 64) {
+        iconBuffer = bytes;
+      } else if (bytes && logLines) {
+        const image = nativeImage.createFromBuffer(bytes);
+        if (!image.isEmpty()) iconBuffer = image.resize({width:64, height:64}).toPNG();
+      }
+    } catch { /* Missing artwork must never hide a server. */ }
+    entries.push({server, iconBuffer});
+  }
+  if (launchServer && !partners.some(p => p.id === launchServer.id)) entries.push({server:launchServer});
+  if (!entries.length) return;
+  try {
+    const saved = await syncPartnerServerList(folder, entries);
+    logLines?.push(`Multiplayer partners: ${partners.map(p => p.name).join(', ')} · ${saved.path}`);
+  } catch (error) {
+    const message = 'Partner sync skipped: ' + plainError(error);
+    if (logLines) logLines.push(message);
+    else console.warn(message);
+  }
+}
+
 function registerProfileHandlers() {
   ipcMain.handle('app:uninstall',async()=>{
     if(profileCreating||launcherRunning||runningServerProcesses.size||playitProcess?.exitCode===null)throw Error('Stop the game, servers, tunnel and profile setup first.');
@@ -518,6 +550,7 @@ function registerProfileHandlers() {
     await saveProfileIdentity(appSettings,profile);
     await fs.mkdir(path.join(runtime.folder,'versions'),{recursive:true});
     if(profile.loader!=='vanilla')await fs.mkdir(path.join(runtime.folder,'mods'),{recursive:true});
+    await syncProfilePartners(runtime.folder);
     return { settings: appSettings, profile, folder: runtime.folder, rootName: runtime.rootName };
     } finally { profileCreating = false; }
   });
@@ -540,6 +573,7 @@ function registerProfileHandlers() {
     appSettings = sanitizeSettings({ ...appSettings, minecraftVersion: duplicate.version, loader: duplicate.loader, loaderVersion: duplicate.loaderVersion, ramMin: duplicate.ramMin, ramMax: duplicate.ramMax });
     await persistSettings();
     const runtime = getProfileRuntimePaths(appSettings, duplicate, app.getPath('appData'));
+    await syncProfilePartners(runtime.folder);
     return { settings: appSettings, profile: duplicate, folder: runtime.folder };
   });
   ipcMain.handle('profiles:select', async (_event, id) => {
@@ -730,21 +764,7 @@ function registerLauncherHandlers() {
           if (result.status === 'ready') logLines.push('CRYON local skin synchronized for this offline account.');
         } catch (error) { logLines.push('CRYON local skin: '+plainError(error)); }
       }
-      if (launchServer && !partnerStore.partners.some(item => item.id === launchServer.id)) {
-        await ensurePartnerServerInList(profileGameRoot, launchServer);
-      }
-      for (const partner of [...partnerStore.partners].reverse()) {
-        const bytes = await partnerStore.imageBytes(partner.icon || partner.logo);
-        let icon = null;
-        if (bytes && bytes.readUInt32BE(16) === 64 && bytes.readUInt32BE(20) === 64) {
-          icon = bytes;
-        } else if (bytes) {
-          const image = nativeImage.createFromBuffer(bytes);
-          if (!image.isEmpty()) icon = image.resize({ width: 64, height: 64 }).toPNG();
-        }
-        const saved = await ensurePartnerServerInList(profileGameRoot, partner, icon);
-        logLines.push(`Partner pinned: ${partner.name} (${partner.address}) · ${saved.path}`);
-      }
+      await syncProfilePartners(profileGameRoot, { launchServer, logLines });
       logLines.push('Minecraft instance: '+profileGameRoot);
       send('launcher:event',{type:'launch_debug',payload:'[Cryon] Game and mods root: '+profileGameRoot});
       const loaderConfig = { loader: request.loader };
@@ -1518,9 +1538,8 @@ app.whenReady().then(async () => {
     const selected = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters: [{ name: 'Video wallpaper', extensions: ['mp4', 'webm'] }] });
     return selected.canceled || !selected.filePaths.length ? wallpaperStore.get() : wallpaperStore.importCustom(selected.filePaths[0]);
   });
+  await partnerStore.initialize();
   partnerStore.refresh().catch(error=>console.warn(plainError(error)));
-  // Existing profiles are never auto-seeded at startup. New Fabric profiles receive
-  // a one-time pack and game installation on creation. Play retries interrupted installs.
   await restoreAccounts();
   if (appSettings.startOnLogin && process.platform !== 'linux') app.setLoginItemSettings({ openAtLogin: true, name: 'CRYON CLIENT' });
   const knownAccountIds = new Set(accountProfiles.map(item => item.id));

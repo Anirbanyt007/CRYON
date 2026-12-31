@@ -1,15 +1,39 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
 
 const TAG = Object.freeze({ END: 0, BYTE: 1, SHORT: 2, INT: 3, LONG: 4, FLOAT: 5, DOUBLE: 6, BYTE_ARRAY: 7, STRING: 8, LIST: 9, COMPOUND: 10, INT_ARRAY: 11, LONG_ARRAY: 12 });
 
+// Java DataInput.readUTF uses modified UTF-8 for NUL and UTF-16 surrogate pairs.
+// Accept standard UTF-8 too, for server names saved by earlier launcher builds.
+function decodeText(bytes) {
+  const binary = bytes.toString('latin1').replace(/\xc0\x80/g, '\x00')
+    .replace(/\xed[\xa0-\xaf][\x80-\xbf]\xed[\xb0-\xbf][\x80-\xbf]/g, pair => {
+      const unit = i => 0xd000 | ((pair.charCodeAt(i + 1) & 63) << 6) | (pair.charCodeAt(i + 2) & 63);
+      return Buffer.from(String.fromCharCode(unit(0), unit(3))).toString('latin1');
+    });
+  return new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(Buffer.from(binary, 'latin1'));
+}
+
+function encodeText(text) {
+  if (!/[\x00\ud800-\udfff]/.test(text)) return Buffer.from(text);
+  const bytes = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c > 0 && c < 128) bytes.push(c);
+    else if (c < 2048) bytes.push(192 | (c >> 6), 128 | (c & 63));
+    else bytes.push(224 | (c >> 12), 128 | ((c >> 6) & 63), 128 | (c & 63));
+  }
+  return Buffer.from(bytes);
+}
+
 function readNbt(buffer) {
   let offset = 0;
   const ensure = size => { if (!Number.isInteger(size) || size < 0 || offset + size > buffer.length) throw new Error('Invalid or truncated servers.dat NBT data.'); };
-  const read = method => { const size = method.startsWith('readBig') ? 8 : Number(method.match(/\d+/)?.[0] || 1) / 8; ensure(size); const value = buffer[method](offset); offset += size; return value; };
-  const readString = () => { const length = read('readUInt16BE'); ensure(length); const value = buffer.toString('utf8', offset, offset + length); offset += length; return value; };
+  const read = method => { const size = method === 'readFloatBE' ? 4 : method === 'readDoubleBE' || method.startsWith('readBig') ? 8 : Number(method.match(/\d+/)?.[0] || 1) / 8; ensure(size); const value = buffer[method](offset); offset += size; return value; };
+  const readString = () => { const length = read('readUInt16BE'); ensure(length); const value = decodeText(buffer.subarray(offset, offset + length)); offset += length; return value; };
   const readPayload = type => {
     switch (type) {
       case TAG.BYTE: return read('readInt8');
@@ -21,7 +45,7 @@ function readNbt(buffer) {
       case TAG.BYTE_ARRAY: { const length = read('readInt32BE'); ensure(length); const value = Buffer.from(buffer.subarray(offset, offset + length)); offset += length; return value; }
       case TAG.STRING: return readString();
       case TAG.LIST: { const elementType = read('readUInt8'); const length = read('readInt32BE'); if (length < 0 || length > 100000) throw new Error('Invalid NBT list length.'); return { elementType, value: Array.from({ length }, () => readPayload(elementType)) }; }
-      case TAG.COMPOUND: { const value = {}; while (true) { const childType = read('readUInt8'); if (childType === TAG.END) break; const name = readString(); value[name] = { type: childType, value: readPayload(childType) }; } return value; }
+      case TAG.COMPOUND: { const value = Object.create(null); while (true) { const childType = read('readUInt8'); if (childType === TAG.END) break; const name = readString(); value[name] = { type: childType, value: readPayload(childType) }; } return value; }
       case TAG.INT_ARRAY: { const length = read('readInt32BE'); if (length < 0 || length > 100000) throw new Error('Invalid NBT int-array length.'); return Array.from({ length }, () => read('readInt32BE')); }
       case TAG.LONG_ARRAY: { const length = read('readInt32BE'); if (length < 0 || length > 100000) throw new Error('Invalid NBT long-array length.'); return Array.from({ length }, () => read('readBigInt64BE')); }
       default: throw new Error(`Unsupported NBT tag type ${type}.`);
@@ -41,7 +65,7 @@ function writeNbt(document) {
   const i32 = value => { const b = Buffer.alloc(4); b.writeInt32BE(value); chunks.push(b); };
   const i16 = value => { const b = Buffer.alloc(2); b.writeUInt16BE(value); chunks.push(b); };
   const i64 = value => { const b = Buffer.alloc(8); b.writeBigInt64BE(BigInt(value)); chunks.push(b); };
-  const string = value => { const data = Buffer.from(String(value), 'utf8'); if (data.length > 65535) throw new Error('NBT string is too long.'); i16(data.length); chunks.push(data); };
+  const string = value => { const data = encodeText(String(value)); if (data.length > 65535) throw new Error('NBT string is too long.'); i16(data.length); chunks.push(data); };
   const writePayload = (type, value) => {
     let b;
     switch (type) {
@@ -66,7 +90,7 @@ function writeNbt(document) {
 
 function emptyNbt() { return { rootName: '', root: {} }; }
 function readNbtFile(data) {
-  if (data.length >= 2 && data[0] === 0x1f && data[1] === 0x8b) return { document: readNbt(zlib.gunzipSync(data)), compressed: true };
+  if (data.length >= 2 && data[0] === 0x1f && data[1] === 0x8b) return { document: readNbt(zlib.gunzipSync(data, { maxOutputLength: 16 * 1024 * 1024 })), compressed: true };
   return { document: readNbt(data), compressed: false };
 }
 
@@ -100,47 +124,69 @@ export function normalizeCommunityServer(input) {
 function stringTag(value) { return { type: TAG.STRING, value: String(value) }; }
 function byteTag(value) { return { type: TAG.BYTE, value: Number(value) }; }
 
-export async function ensurePartnerServerInList(gameDirectory, server, iconBuffer = null) {
+export function ensurePartnerServerInList(gameDirectory, server, iconBuffer = null) {
+  return syncPartnerServerList(gameDirectory, [{ server, iconBuffer }]);
+}
+
+// Pin the ordered feed in one write. Minecraft Java reads servers.dat as raw NBT.
+export async function syncPartnerServerList(gameDirectory, entries) {
   const target = path.resolve(gameDirectory);
   await fs.mkdir(target, { recursive: true });
   const file = path.join(target, 'servers.dat');
-  // Minecraft writes servers.dat as gzip-compressed NBT. New files must use the same format.
-  let document = emptyNbt(); let wasCompressed = true;
+  let document = emptyNbt(), original;
   try {
-    const parsed = readNbtFile(await fs.readFile(file));
-    document = parsed.document; wasCompressed = parsed.compressed;
+    original = await fs.readFile(file);
+    document = readNbtFile(original).document;
   } catch (error) {
-    if (error?.code !== 'ENOENT') {
-      // An unreadable list is preserved rather than overwritten; tell the user to repair it.
-      throw new Error(`Could not safely update this profile's multiplayer server list: ${error.message}`);
-    }
+    if (error?.code !== 'ENOENT') throw new Error(`Could not safely update this profile's multiplayer server list: ${error.message}`);
   }
   const existing = document.root.servers;
-  let servers = existing?.type === TAG.LIST && existing.value.elementType === TAG.COMPOUND ? existing.value.value : [];
-  const cleanAddress = parseMinecraftAddress(server.address);
-  const normalizedKey = cleanAddress.address.toLowerCase();
-  servers = servers.filter(entry => {
-    const ip = entry?.ip?.value;
+  if (original && (existing?.type !== TAG.LIST ||
+      (existing.value.elementType !== TAG.COMPOUND && !(existing.value.elementType === TAG.END && !existing.value.value.length)))) {
+    throw new Error('Unexpected servers.dat list format. Original file left untouched.');
+  }
+  const pins = new Map();
+  for (const item of entries) {
+    const key = parseMinecraftAddress(item.server.address).address;
+    if (!pins.has(key)) pins.set(key, item);
+  }
+  const previous = new Map();
+  const hasPartners = entries.some(item => item.server.multiplayerName);
+  const others = (existing?.value.value || []).filter(entry => {
+    const ip = entry.ip?.value;
     if (typeof ip !== 'string') return true;
-    // Only remove the old launcher pin. Keep user-named entries at the same IP.
-    if (server.multiplayerName && entry.name?.value === '§6★ §fSolvane MC' &&
+    if (hasPartners && entry.name?.value === '§6★ §fSolvane MC' &&
         /^play\.solvanemc\.fun(?::25565)?$/i.test(ip)) return false;
-    try { return parseMinecraftAddress(ip).address.toLowerCase() !== normalizedKey; } catch { return true; }
+    let key;
+    try { key = parseMinecraftAddress(ip).address; } catch { return true; }
+    if (!pins.has(key)) return true;
+    if (!previous.has(key) || previous.get(key).hidden?.value) previous.set(key, entry);
+    return false;
   });
-  const entry = {
-    name: stringTag(server.multiplayerName || server.name),
-    ip: stringTag(cleanAddress.address),
-    acceptTextures: byteTag(1),
-  };
-  if (iconBuffer?.length) entry.icon = stringTag(Buffer.from(iconBuffer).toString('base64'));
-  servers.unshift(entry);
+  const servers = [];
+  for (const [address, {server, iconBuffer}] of pins) {
+    // Keep per-server preferences and cached artwork. Let Minecraft prompt for new resource packs.
+    const entry = previous.get(address) || {};
+    entry.name = stringTag(server.multiplayerName || server.name);
+    entry.ip = stringTag(address);
+    if (entry.hidden) entry.hidden = byteTag(0);
+    if (iconBuffer?.length) entry.icon = stringTag(Buffer.from(iconBuffer).toString('base64'));
+    servers.push(entry);
+  }
+  servers.push(...others);
   document.root.servers = { type: TAG.LIST, value: { elementType: TAG.COMPOUND, value: servers } };
-  const body = writeNbt(document);
-  const output = wasCompressed ? zlib.gzipSync(body) : body;
-  const temp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(temp, output, { mode: 0o600 });
-  await fs.rename(temp, file);
-  return { path: file, added: true, count: servers.length };
+  const output = writeNbt(document);
+  if (original?.equals(output)) return { path:file, added:false, count:servers.length };
+  if (original) {
+    try { await fs.writeFile(file + '.cryon-backup', original, { flag:'wx', mode:0o600 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  const temp = file + '.' + randomUUID() + '.tmp';
+  try {
+    await fs.writeFile(temp, output, { flag:'wx', mode:0o600 });
+    await fs.rename(temp, file);
+  } finally { await fs.rm(temp, {force:true}); }
+  return { path:file, added:true, count:servers.length };
 }
 
 export function inspectMinecraftServerList(data) {

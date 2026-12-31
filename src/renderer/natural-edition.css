@@ -645,9 +645,17 @@ dialog.cryon-ui-dialog::backdrop{background:#0b0b0b80;backdrop-filter:blur(4px)}
 #page-partners .network-copy h2{font-size:19px!important;line-height:1.2;margin:0 0 4px!important;color:white!important;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #page-partners .network-featured .network-copy h2{font-size:27px!important}
 #page-partners .network-status{display:flex;align-items:center;gap:6px;font-size:12px;color:#c9c9c9}
-#page-partners .network-status:before{content:'';height:7px;width:7px;border-radius:100%;background:#d6a861}
-#page-partners .network-status[data-online=true]:before{background:#a8a8a8}
-#page-partners .network-status[data-online=false]:before{background:#dc8991}
+#page-partners .network-status::before, .partner-server-status::before {
+  content:""; display:inline-block; flex:0 0 8px; width:8px; height:8px;
+  border-radius:50%; background:#a1a1aa !important;
+}
+.partner-server-status::before {margin-right:6px}
+#page-partners .network-status[data-online=true]::before, .partner-server-status[data-online=true]::before {
+  background:#22e678 !important;
+}
+#page-partners .network-status[data-online=false]::before, .partner-server-status[data-online=false]::before {
+  background:#ff4545 !important;
+}
 #page-partners .network-copy small{display:block;font-size:11px;color:#d4d4d4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #page-partners .network-actions{display:flex;gap:6px;justify-content:flex-end;padding:0 14px 13px}
 #page-partners .network-join{border:1px solid #cccccc;background:#cbcbcb;color:#242424;border-radius:8px;padding:7px 18px;font-size:12px;font-weight:750;cursor:pointer}
@@ -767,4 +775,4 @@ body.first-profile .create-page-heading h1:before{content:"";display:inline-bloc
   text-shadow: 0 1px 4px #000;
 }
 .partner-server-title-row .partner-server-star,
-#page-partners .network-copy .partner-server-star {color:#ffbf32;font-size:.9em;text-shadow:0 1px 3px #201000;}
+#page-partners .network-copy .partner-server-star {color:#ffb000 !important;-webkit-text-fill-color:#ffb000 !important;font-size:.9em;text-shadow:0 1px 3px #201000;}

@@ -6,6 +6,22 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import crypto from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {CRYON_BUILDS} from '../modules/launcher/cryon-builds.js';
+import {inspectMinecraftServerList} from '../modules/partners/partner-servers.js';
+
+async function verifyPartnerPins({folder}) {
+  const bytes=await fs.readFile(path.join(folder,'servers.dat'));
+  assert.equal(bytes[0],10);
+  const entries=inspectMinecraftServerList(bytes);
+  assert.deepEqual(entries.map(p=>p.name),['§6★ §fEliteMC','§6★ §fBloomMC']);
+  assert.deepEqual(entries.map(p=>p.address),['play.elitesmp.fun','play.bloommc.fun']);
+  for (const entry of entries) {
+    const icon=Buffer.from(entry.icon,'base64');
+    assert.equal(icon.readUInt32BE(16),64);
+    assert.equal(icon.readUInt32BE(20),64);
+  }
+}
+
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const backend=path.join(root,'src-tauri/resources/backend');
 const temp=await fs.mkdtemp(path.join(os.tmpdir(),'cryon-tauri-bridge-'));
@@ -48,6 +64,20 @@ try{
    assert.equal(state.settings.profiles.length,1);
    assert.equal(state.settings.profiles[0].name,'Preview Test');
    console.log('PASS: saved profile survives a full host restart.');
+   await verifyPartnerPins(await rpc('profiles:duplicate', state.settings.profiles[0].id));
+   const cases=[
+     {version:'1.1', loader:'vanilla'},
+     {version:'1.8.9', loader:'vanilla'},
+     {version:'1.12.2', loader:'forge',loaderVersion:'14.23.5.2860'},
+     {version:'1.21.1', loader:'neoforge',loaderVersion:'21.1.80'},
+     {version:'1.20.1', loader:'quilt',loaderVersion:'0.26.0'},
+     ...Object.entries(CRYON_BUILDS).map(([version,b])=>({version,loader:b.loader,loaderVersion:b.minLoader,category:'cryon'}))
+   ];
+   for(const input of cases) {
+     const fresh=await rpc('profiles:create',{...input,name:input.loader+' '+input.version});
+     await verifyPartnerPins(fresh);
+   }
+   console.log('PASS: pins before first Play on a duplicate and '+cases.length+' version/loader combinations.');
    continue;
  }
  assert.equal(state.settings.profiles.length,0);
@@ -61,7 +91,9 @@ try{
  assert.equal((await rpc('auth:select',account.id)).username,'CryonTest');
  const {partners}=await rpc('partner-servers:list');
  assert.deepEqual(partners.map(p=>p.address),['play.elitesmp.fun','play.bloommc.fun']);
- const {inspectMinecraftServerList}=await import('../modules/partners/partner-servers.js');
+ await verifyPartnerPins(profile);
+ // Simulate an old profile without any pins. Play must repair it.
+ await fs.unlink(path.join(profile.folder,'servers.dat'));
  for (const partner of partners) {
    assert.ok(partner.logoUrl.startsWith('data:image/png;base64,'));
    const banner=await fetch(partner.bannerUrl);

@@ -10,6 +10,7 @@ import { sortPartnerServersByLiveStatus } from '../modules/partners/partner-rank
 import {
   buildServerLaunchArgs,
   ensurePartnerServerInList,
+  syncPartnerServerList,
   inspectMinecraftServerList,
   normalizeCommunityServer,
   parseMinecraftAddress,
@@ -38,17 +39,17 @@ test('writes partner to top of servers.dat, includes icon, and avoids duplicates
     await ensurePartnerServerInList(directory, { name: 'Solvane MC', address: 'play.solvanemc.fun', multiplayerName: '§6★ §fSolvane MC' }, icon);
     await ensurePartnerServerInList(directory, { name: 'Solvane MC', address: 'play.solvanemc.fun', multiplayerName: '§6★ §fSolvane MC' }, icon);
     const data = await fs.readFile(path.join(directory, 'servers.dat'));
-    assert.equal(data[0], 0x1f, 'new servers.dat files should use Minecraft gzip-compressed NBT');
+    assert.equal(data[0], 0x0a, 'Java Edition expects raw NBT');
     const list = inspectMinecraftServerList(data);
     assert.equal(list.length, 2);
     assert.equal(list[0].name, '§6★ §fSolvane MC');
     assert.equal(list[0].address, 'play.solvanemc.fun');
     assert.equal(list[0].icon, icon.toString('base64'));
     assert.equal(list[1].address, 'old.example.net');
-    await fs.writeFile(path.join(directory, 'servers.dat'), data);
+    await fs.writeFile(path.join(directory, 'servers.dat'), zlib.gzipSync(data));
     await ensurePartnerServerInList(directory, { name: 'Solvane MC', address: 'play.solvanemc.fun:25565', multiplayerName: '§6★ §fSolvane MC' }, icon);
     const rewritten = await fs.readFile(path.join(directory, 'servers.dat'));
-    assert.equal(rewritten[0], 0x1f);
+    assert.equal(rewritten[0], 0x0a);
     assert.equal(inspectMinecraftServerList(rewritten).length, 2);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 });
@@ -124,10 +125,44 @@ test('EliteMC and BloomMC stay pinned, retiring only the old branded Solvane pin
  assert.deepEqual(sorted.map(p=>p.name),['EliteMC','BloomMC']);
  await ensurePartnerServerInList(dir,{address:'play.solvanemc.fun',name:'§6★ §fSolvane MC'});
  await ensurePartnerServerInList(dir,{address:'other.example.org',name:'My world'});
- for(const p of [...partners].reverse())await ensurePartnerServerInList(dir,p);
+ await syncPartnerServerList(dir, partners.map(server => ({server})));
  const names=async()=>inspectMinecraftServerList(await fs.readFile(path.join(dir,'servers.dat'))).map(p=>p.name);
  assert.deepEqual(await names(),['§6★ §fEliteMC','§6★ §fBloomMC','My world']);
  await ensurePartnerServerInList(dir,{address:'play.solvanemc.fun',name:'My own saved server'});
- for(const p of [...partners].reverse())await ensurePartnerServerInList(dir,p);
+ await syncPartnerServerList(dir, partners.map(server => ({server})));
  assert.deepEqual(await names(),['§6★ §fEliteMC','§6★ §fBloomMC','My own saved server','My world']);
+});
+
+test('repairs hidden pins, keeps other names and preferences, backs up gzip and skips unchanged writes', async t => {
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cryon-list-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'servers.dat');
+  const row={name:'EliteMC',address:'play.elitesmp.fun',multiplayerName:'§6★ §fEliteMC'};
+  const pins=[{server:row},{server:{...row,address:'PLAY.ELITESMP.FUN:25565'}}];
+  await syncPartnerServerList(dir,[{server:{name:'Home 🎮',address:'home.example.org'}},{server:row}]);
+  const raw=await fs.readFile(file);
+  assert.ok(raw.includes(Buffer.from('eda0bcedbeae','hex')));
+  const flag=key=>Buffer.concat([Buffer.from([1,0,key.length]),Buffer.from(key),Buffer.from([1])]);
+  const original=zlib.gzipSync(Buffer.concat([raw.subarray(0,-2),flag('hidden'),flag('acceptTextures'),raw.subarray(-2)]));
+  await fs.writeFile(file,original);
+  await syncPartnerServerList(dir,pins);
+  const output=await fs.readFile(file);
+  assert.equal(output[0],10);
+  assert.deepEqual(inspectMinecraftServerList(output).map(e=>e.name),[row.multiplayerName,'Home 🎮']);
+  assert.ok(output.includes(flag('acceptTextures')));
+  assert.ok(!output.includes(flag('hidden')));
+  assert.deepEqual(await fs.readFile(file+'.cryon-backup'),original);
+  assert.equal((await syncPartnerServerList(dir,pins)).added,false);
+  assert.deepEqual(await fs.readFile(file),output);
+});
+
+test('never replaces unreadable or unexpected server files',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cryon-invalid-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'servers.dat');
+  for(const input of [Buffer.from('bad'),Buffer.from([10,0,0,0]),Buffer.from([10,0,0,9])]) {
+    await fs.writeFile(file,input);
+    await assert.rejects(ensurePartnerServerInList(dir,{name:'EliteMC',address:'play.elitesmp.fun'}));
+    assert.deepEqual(await fs.readFile(file),input);
+  }
 });
