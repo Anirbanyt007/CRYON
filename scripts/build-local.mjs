@@ -6,7 +6,7 @@ import {tmpdir,homedir} from 'node:os';
 import {join} from 'node:path';
 import {feedConfig} from './tauri-feed.mjs';
 if(process.platform!=='win32'||process.arch!=='x64')throw Error('Use Windows x64 with x64 Node.js.');
-const repo='mamonidas75813-beep/Cryon-Client';
+const repo='Anirbanyt007/CRYON';
 const key=join(homedir(),'.cryon-signing','launcher.key');
 await access(key);
 const pub=feedConfig(repo,await readFile(key+'.pub','utf8')).pubkey;
